@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Luxe Fashion - Your Cart</title>
+    <link rel="stylesheet" href="assets/css/style.css">
+</head>
+
+<body>
+    <header>
+        <nav id="main-nav"></nav>
+    </header>
+
+    <main>
+        <h1>Your Shopping Cart</h1>
+        <table class="cart-table">
+            <thead>
+                <tr>
+                    <th>Product</th>
+                    <th>Price</th>
+                    <th>Quantity</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="cart-list">
+                <!-- Cart items -->
+            </tbody>
+        </table>
+
+        <div class="cart-summary">
+            <h2>Total: $<span id="cart-total">0.00</span></h2>
+            <a href="checkout.html" class="btn">Proceed to Checkout</a>
+        </div>
+    </main>
+
+    <script type="module" src="assets/js/app.js"></script>
+</body>
+
+</html>
