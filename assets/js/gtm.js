@@ -5,7 +5,7 @@
  */
 (function () {
     // >>> Set your container ID here (single place for all pages) <<<
-    var GTM_ID = 'GTM-XXXXXXX';
+    var GTM_ID = 'GTM-M7NK83KC';
     var CONSENT_KEY = 'consent_v1';
 
     window.dataLayer = window.dataLayer || [];
@@ -39,14 +39,20 @@
         gtag('consent', 'update', toConsentState(stored));
     }
 
-    // 3. Load GTM
+    // 3. Logged-in user: expose user_id before GTM loads, so the Google tag
+    //    (fired on Initialization) can read it on every page
+    var uid = null;
+    try { uid = localStorage.getItem('user_id'); } catch (e) { uid = null; }
+    if (uid) window.dataLayer.push({ user_id: uid });
+
+    // 4. Load GTM
     (function (w, d, s, l, i) {
         w[l] = w[l] || []; w[l].push({ 'gtm.start': new Date().getTime(), event: 'gtm.js' });
         var f = d.getElementsByTagName(s)[0], j = d.createElement(s), dl = l != 'dataLayer' ? '&l=' + l : '';
         j.async = true; j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i + dl; f.parentNode.insertBefore(j, f);
     })(window, document, 'script', 'dataLayer', GTM_ID);
 
-    // 4. CMP banner
+    // 5. CMP banner
     function saveChoice(choice) {
         try { localStorage.setItem(CONSENT_KEY, JSON.stringify(choice)); } catch (e) { /* ignore */ }
         gtag('consent', 'update', toConsentState(choice));
