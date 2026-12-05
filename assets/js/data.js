@@ -15,9 +15,10 @@ const adjectives = ['Stylish', 'Vintage', 'Modern', 'Classic', 'Urban', 'Cozy', 
 export const products = Array.from({ length: 40 }, (_, i) => {
     const id = (100 + i).toString();
     const type = productTypes[i % productTypes.length];
-    const adj = adjectives[Math.floor(Math.random() * adjectives.length)];
+    // Deterministic: same name/price on every page load (random values broke item consistency)
+    const adj = adjectives[(i * 3) % adjectives.length];
     const categoryId = categories[i % 5].id; // Distribute across 5 categories
-    const price = Math.floor(Math.random() * 100) + 20;
+    const price = 20 + ((i * 37) % 100);
 
     return {
         item_id: id,
@@ -36,7 +37,7 @@ export const products = Array.from({ length: 40 }, (_, i) => {
 products.forEach(p => {
     p.related_ids = products
         .filter(xh => xh.item_id !== p.item_id)
-        .sort(() => 0.5 - Math.random())
+        .filter((_, idx) => (idx + Number(p.item_id)) % 8 === 0)
         .slice(0, 5)
         .map(rp => rp.item_id);
 });

@@ -200,3 +200,13 @@ main {
     max-width: 600px;
     margin: 0 auto;
 }
+
+/* CMP banner (demo) */
+#cmp-banner {
+    position: fixed; left: 1rem; right: 1rem; bottom: 1rem; z-index: 1000;
+    background: var(--white); border: 1px solid var(--border-color);
+    padding: 1rem 1.5rem; box-shadow: 0 4px 20px rgba(0,0,0,.15);
+    display: flex; flex-wrap: wrap; gap: 1rem; align-items: center;
+}
+#cmp-banner p { flex-basis: 100%; margin: 0; }
+#cmp-banner .cmp-actions { margin-left: auto; display: flex; gap: .5rem; }

@@ -1,9 +1,32 @@
 import { categories, products } from './data.js';
 
 // --- DataLayer Utils ---
+const CURRENCY = 'USD';
+
+// Unique id per event: lets sGTM / Meta CAPI deduplicate browser vs server hits
+const newEventId = () =>
+    (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2));
+
+// Only GA4 item fields go into the dataLayer (no image/description/related_ids)
+const toItem = (p, extra = {}) => ({
+    item_id: p.item_id,
+    item_name: p.item_name,
+    item_brand: p.item_brand,
+    item_category: p.item_category,
+    price: p.price,
+    quantity: p.quantity || 1,
+    ...extra
+});
+
+const toListItems = (list, listName) =>
+    list.map((p, idx) => toItem(p, { index: idx, item_list_name: listName }));
+
+const cartValue = (cart) =>
+    Math.round(cart.reduce((s, i) => s + i.price * i.quantity, 0) * 100) / 100;
+
 const pushEvent = (event_name, data = {}) => {
     window.dataLayer = window.dataLayer || [];
-    const payload = { event: event_name, ...data };
+    const payload = { event: event_name, event_id: newEventId(), ...data };
 
     // Auth check for all events
     const userId = localStorage.getItem('user_id');
@@ -11,8 +34,25 @@ const pushEvent = (event_name, data = {}) => {
         payload.user_id = userId;
     }
 
+    // Clear the previous ecommerce object so values don't merge between pushes
+    if (payload.ecommerce) {
+        window.dataLayer.push({ ecommerce: null });
+    }
+
     window.dataLayer.push(payload);
     console.log('DL Push:', payload);
+};
+
+// All ecommerce events share the same shape: { ecommerce: { currency, value, items, ... } }
+const pushEcommerce = (event_name, ecommerce) =>
+    pushEvent(event_name, { ecommerce: { currency: CURRENCY, ...ecommerce } });
+
+// SHA-256 (hex) for Enhanced Conversions / CAPI: never push raw PII
+const sha256 = async (value) => {
+    const normalized = String(value || '').trim().toLowerCase();
+    if (!normalized || !crypto.subtle) return undefined;
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 };
 
 // --- Cart Logic ---
@@ -30,12 +70,9 @@ const addToCart = (product) => {
     saveCart(cart);
 
     // DL Event
-    pushEvent('add_to_cart', {
-        ecommerce: {
-            currency: 'USD',
-            value: product.price,
-            items: [product]
-        }
+    pushEcommerce('add_to_cart', {
+        value: product.price,
+        items: [toItem(product, { quantity: 1 })]
     });
 
     updateCartIcon();
@@ -51,12 +88,9 @@ const removeFromCart = (itemId) => {
     saveCart(cart);
 
     // DL Event
-    pushEvent('remove_from_cart', {
-        ecommerce: {
-            currency: 'USD',
-            value: item.price * item.quantity,
-            items: [item]
-        }
+    pushEcommerce('remove_from_cart', {
+        value: item.price * item.quantity,
+        items: [toItem(item)]
     });
 
     renderCart(); // Re-render if on cart page
@@ -105,11 +139,17 @@ const renderNav = () => {
             ${plpLinks}
             <li><a href="contact.html">Contact</a></li>
             ${accountLink}
+            <li><a href="#" id="cookie-settings">Cookie settings</a></li>
         </ul>
         <div class="nav-icons">
             <a href="cart.html">Cart <span id="cart-count">(0)</span></a>
         </div>
     `;
+
+    document.getElementById('cookie-settings')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        window.openConsentBanner?.();
+    });
 
     document.getElementById('logout-btn')?.addEventListener('click', (e) => {
         e.preventDefault();
@@ -131,9 +171,9 @@ const renderProductCard = (p, listName) => `
 
 // Helper for 'select_item' DL event on click
 const handleProductClick = (p, listName) => {
-    pushEvent('select_item', {
+    pushEcommerce('select_item', {
         item_list_name: listName,
-        items: [p]
+        items: [toItem(p, { item_list_name: listName })]
     });
 };
 
@@ -153,16 +193,17 @@ const init = () => {
     const params = new URLSearchParams(window.location.search);
 
     // HOMEPAGE
-    if (path.endsWith('index.html') || path === '/') {
+    // Detect by element, not path: on GitHub Pages the home is /ecommerce_web_app/
+    if (document.getElementById('featured-products')) {
         const featured = products.slice(0, 8); // Just grab first 8 as featured
         const container = document.getElementById('featured-products');
         if (container) {
             container.innerHTML = featured.map(p => renderProductCard(p, 'Featured Home')).join('');
 
             // View Item List Event
-            pushEvent('view_item_list', {
+            pushEcommerce('view_item_list', {
                 item_list_name: 'Featured Home',
-                items: featured
+                items: toListItems(featured, 'Featured Home')
             });
 
             // Bind click for select_item
@@ -183,9 +224,9 @@ const init = () => {
             container.innerHTML = filtered.map(p => renderProductCard(p, category.name)).join('');
 
             // View Item List Event
-            pushEvent('view_item_list', {
+            pushEcommerce('view_item_list', {
                 item_list_name: category.name,
-                items: filtered
+                items: toListItems(filtered, category.name)
             });
 
             // Bind click for select_item
@@ -211,10 +252,9 @@ const init = () => {
             });
 
             // View Item Event
-            pushEvent('view_item', {
-                currency: 'USD',
+            pushEcommerce('view_item', {
                 value: p.price,
-                items: [p]
+                items: [toItem(p)]
             });
 
             // Related
@@ -223,9 +263,9 @@ const init = () => {
             if (container) {
                 container.innerHTML = related.map(rp => renderProductCard(rp, 'Related Products')).join('');
 
-                pushEvent('view_item_list', {
+                pushEcommerce('view_item_list', {
                     item_list_name: 'Related Products',
-                    items: related
+                    items: toListItems(related, 'Related Products')
                 });
 
                 container.querySelectorAll('.product-card').forEach((el, idx) => {
@@ -243,38 +283,35 @@ const init = () => {
     // CHECKOUT
     if (path.includes('checkout.html')) {
         const cart = getCart();
-        pushEvent('begin_checkout', {
-            ecommerce: {
-                currency: 'USD',
-                value: cart.reduce((s, i) => s + (i.price * i.quantity), 0),
-                items: cart
-            }
-        });
+        const items = cart.map(i => toItem(i));
+        const value = cartValue(cart);
+        pushEcommerce('begin_checkout', { value, items });
 
-        // Mock forms
+        // Mock forms: fire each step once, not on every field change
         document.getElementById('shipping-form')?.addEventListener('change', () => {
-            pushEvent('add_shipping_info', {
-                ecommerce: { items: cart }
-            });
-        });
+            pushEcommerce('add_shipping_info', { value, items, shipping_tier: 'Standard' });
+        }, { once: true });
         document.getElementById('payment-form')?.addEventListener('change', () => {
-            pushEvent('add_payment_info', {
-                ecommerce: { items: cart, payment_type: 'Credit Card' }
-            });
-        });
+            pushEcommerce('add_payment_info', { value, items, payment_type: 'Credit Card' });
+        }, { once: true });
     }
 
     // THANK YOU / PURCHASE
     if (path.includes('thank-you.html')) {
         const cart = getCart(); // In real app, this comes from backend or preserved state
         if (cart.length > 0) {
-            pushEvent('purchase', {
-                transaction_id: 'T_' + Math.floor(Math.random() * 100000),
-                value: cart.reduce((s, i) => s + (i.price * i.quantity), 0),
-                currency: 'USD',
-                items: cart
+            // Unique, non-colliding order id (was T_ + random 0-99999)
+            const transactionId = 'T_' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
+            pushEcommerce('purchase', {
+                transaction_id: transactionId,
+                value: cartValue(cart),
+                tax: 0,
+                shipping: 0,
+                items: cart.map(i => toItem(i))
             });
-            // Clear cart
+            // Keep the last order for the refund demo, then clear the cart
+            // (clearing also prevents a duplicate purchase on page reload)
+            localStorage.setItem('last_order', JSON.stringify({ transaction_id: transactionId, value: cartValue(cart) }));
             localStorage.setItem('cart', '[]');
             updateCartIcon();
         }
@@ -286,17 +323,27 @@ const init = () => {
         contactForm.addEventListener('submit', (e) => {
             e.preventDefault();
             // Store email implies we assume it "sends"
+            // Store only the SHA-256 hash: raw email must never reach the dataLayer / GA4
             const formData = new FormData(contactForm);
-            localStorage.setItem('last_lead_email', formData.get('email'));
-            window.location.href = 'contact-success.html';
+            sha256(formData.get('email')).then((hash) => {
+                if (hash) sessionStorage.setItem('lead_email_sha256', hash);
+                window.location.href = 'contact-success.html';
+            });
         });
     }
 
     // CONTACT SUCCESS
     if (path.includes('contact-success.html')) {
-        pushEvent('generate_lead', {
-            email: localStorage.getItem('last_lead_email')
-        });
+        // Hashed email kept in a separate user_data object, for Enhanced Conversions /
+        // Meta CAPI only: do NOT map it to GA4 event parameters
+        const hash = sessionStorage.getItem('lead_email_sha256');
+        if (hash) {
+            pushEvent('generate_lead', {
+                lead_source: 'contact_form',
+                user_data: { sha256_email_address: hash }
+            });
+            sessionStorage.removeItem('lead_email_sha256'); // no duplicate on reload
+        }
     }
 
     // LOGIN
@@ -306,6 +353,7 @@ const init = () => {
             e.preventDefault();
             const email = document.getElementById('email').value;
             login(email);
+            pushEvent('login', { method: 'email' });
             window.location.href = 'account.html';
         });
     }
@@ -318,10 +366,17 @@ const init = () => {
         document.getElementById('user-email-display').innerText = localStorage.getItem('user_email');
 
         document.getElementById('refund-btn')?.addEventListener('click', () => {
-            pushEvent('refund', {
-                transaction_id: 'REF_' + Math.floor(Math.random() * 1000),
-                value: 50 // Mock
+            // A refund must reference the original transaction_id to net out revenue
+            const lastOrder = JSON.parse(localStorage.getItem('last_order') || 'null');
+            if (!lastOrder) {
+                alert('No order to refund yet: complete a purchase first.');
+                return;
+            }
+            pushEcommerce('refund', {
+                transaction_id: lastOrder.transaction_id,
+                value: lastOrder.value
             });
+            localStorage.removeItem('last_order');
             alert('Refund requested (mock event sent)');
         });
     }
@@ -334,12 +389,9 @@ const renderCart = () => {
 
     const cart = getCart();
 
-    pushEvent('view_cart', {
-        ecommerce: {
-            currency: 'USD',
-            value: cart.reduce((s, i) => s + (i.price * i.quantity), 0),
-            items: cart
-        }
+    pushEcommerce('view_cart', {
+        value: cartValue(cart),
+        items: cart.map(i => toItem(i))
     });
 
     if (cart.length === 0) {
