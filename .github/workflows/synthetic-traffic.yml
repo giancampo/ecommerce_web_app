@@ -1,0 +1,36 @@
+# Traffico sintetico verso la demo (GTM -> GA4 -> BigQuery)
+# Percorso nel repo: .github/workflows/synthetic-traffic.yml
+# Lo script va in:   scripts/genera_traffico_sintetico.py
+name: Synthetic traffic
+
+on:
+  schedule:
+    # Ogni 3 ore (orari UTC), così le sessioni si distribuiscono nella giornata
+    - cron: "17 */3 * * *"
+  # Primo avvio automatico quando cambiano script o workflow
+  push:
+    branches: [master]
+    paths:
+      - scripts/genera_traffico_sintetico.py
+      - .github/workflows/synthetic-traffic.yml
+  workflow_dispatch:
+    inputs:
+      sessions:
+        description: "Numero di sessioni"
+        default: "15"
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Installa Playwright
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Genera sessioni
+        run: python scripts/genera_traffico_sintetico.py -n "${{ inputs.sessions || '15' }}" -c 4
